@@ -1,0 +1,5 @@
+# General hidden files
+.DS_Store
+
+# Test files
+.*-workspace/
