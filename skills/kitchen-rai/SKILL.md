@@ -17,6 +17,21 @@ description: Trigger whenever user wants automated multi-agent critique of a pla
 
 ## Workflow
 
+### 0. Initialize Output Directory
+
+Before starting critiques, set up the recording directory.
+
+1. Generate folder name: `<task-slug>-<timestamp>` (e.g., `auth-api-20260524-143022`).
+2. Target path: `./kitchen-rai-critics/<name>/`.
+3. Check if the folder already exists:
+   - If yes: use `AskUserQuestion` to ask:
+     - **Continue** from last existing cycle (resume with last `plan-after.md`).
+     - **Start from scratch** (overwrite existing folder).
+     - **Continue from specific cycle** (ask which cycle number, then load that cycle's `plan-after.md`).
+   - If no: create the folder.
+4. Inside `<name>/`, create `cycle-1/`, `cycle-2/`, etc. as needed.
+5. Inside each `cycle-N/`, create a `shared/` subfolder for agent-discovered facts.
+
 ### 1. Capture the Subject
 
 Identify what needs critiquing:
@@ -34,21 +49,30 @@ If unclear what to critique, use `AskUserQuestion` to ask the user.
 
 ### 3. Determine Critique Fields
 
-Infer 3-5 relevant critique dimensions from the task context. Use the table below as a guide, but do not feel constrained by it — adapt to the actual subject.
+Infer 3-5 relevant critique dimensions from the task context.
 
-| Task Type | Typical Fields |
-|-----------|----------------|
-| Web app / API | security, performance, correctness, maintainability, scalability |
-| CLI tool | correctness, maintainability, UX, ops |
-| Data pipeline | correctness, performance, scalability, ops |
-| Frontend / UI | UX, accessibility, performance, correctness |
-| Infrastructure | security, ops, scalability, cost |
-| Writing / content | clarity, accuracy, tone, structure, accessibility |
-| Business strategy | feasibility, risk, cost, scalability, compliance |
-| ML / AI system | correctness, fairness, performance, scalability, maintainability |
+1. **Read `references/field-guide.md`** for the complete task-type-to-fields mapping and field descriptions. Use the field descriptions when constructing agent prompts.
+2. If the file is unreadable or missing, fall back to the baseline examples below and general context inference.
+
+**Baseline examples (quick reference):**
+- Web app / API → security, performance, correctness, maintainability, scalability
+- Data pipeline → correctness, performance, scalability, ops
+- Writing / content → clarity, accuracy, tone, structure, accessibility
+- IMRD research → methodology, reproducibility, statistical_rigor, clarity, ethics, novelty, limitations
 
 - If user explicitly lists fields, use those.
 - If context is too vague to infer fields, use `AskUserQuestion` to ask: "Which aspects should the critique board focus on?"
+
+### 3.5. Prepare Shared Context
+
+Before spawning agents for cycle N:
+
+1. If N == 1: `shared/` is empty. No history.
+2. If N > 1:
+   - Main Claude reads all `shared/` files from previous cycles (skip any `merged-history.md` to avoid recursion).
+   - Synthesizes a concise `merged-history.md` into the current cycle's `shared/` folder.
+   - Format for `merged-history.md`: structured sections (Source, Facts, Notes), timestamped, factual only.
+3. The merged history gives agents a single file to check before exploring.
 
 ### 4. Spawn Critic Agents (Parallel)
 
@@ -70,6 +94,13 @@ Subject to critique:
 
 Task context: <brief project/task context>
 
+Shared Context:
+- Current cycle shared folder: ./kitchen-rai-critics/<name>/cycle-<N>/shared/
+- Previous cycle critique result: ../cycle-<N-1>/cycle-<N-1>-<field>.md (if N > 1)
+- Merged history summary: ./kitchen-rai-critics/<name>/cycle-<N>/shared/merged-history.md (if N > 1)
+
+Before exploring any repo, web, or external source, check the shared/ folder for existing context. Only explore new topics not already covered. When you discover facts relevant to your critique, write a concise summary to `./kitchen-rai-critics/<name>/cycle-<N>/shared/<field>-<topic>.md` following the structured sections format (Source, Facts, Notes). Write facts only — no critiques or opinions.
+
 Please review the subject from the <FIELD> perspective and follow the instructions in your role.
 ```
 
@@ -80,20 +111,36 @@ After all agents return:
 1. Parse each response:
    - If response contains `PASS` and no substantive issues → mark field **PASSED**.
    - Otherwise → extract issues with severity [critical / high / medium / low] and suggested fixes.
-2. Consolidate all non-pass critiques into a single adjustment set.
-3. If critiques conflict, resolve based on task priorities. General priority order (adapt as needed):
+2. After all agents finish, check the current cycle's `shared/` folder for any new `<field>-<topic>.md` files agents wrote during exploration.
+3. For each agent, write a structured summary to `./kitchen-rai-critics/<name>/cycle-<N>/cycle-<N>-<field>.md`:
+   ```markdown
+   ## <Field> Critique — Cycle <N>
+
+   **Status:** PASS / FAIL
+
+   **Issues Found:**
+   - [severity] <issue description>
+     - Fix: <actionable suggestion>
+
+   **Suggested Fixes:**
+   - ...
+   ```
+4. Consolidate all non-pass critiques into a single adjustment set.
+5. If critiques conflict, resolve based on task priorities. General priority order (adapt as needed):
    - **Security / correctness** over performance
    - **Correctness** over UX polish
    - **Maintainability** over premature optimization
 
 ### 6. Revise & Repeat
 
-1. Adjust the plan/work to address all non-pass critiques.
-2. Increment cycle counter.
-3. If cycle < limit:
+1. At the start of the cycle, save the current subject as `plan-before.md` in `./kitchen-rai-critics/<name>/cycle-<N>/`.
+2. Adjust the plan/work to address all non-pass critiques.
+3. After revising, save the updated subject as `plan-after.md` in the same cycle folder.
+4. Increment cycle counter.
+5. If cycle < limit:
    - Re-spawn all agents with the **revised** subject.
    - Repeat from step 5.
-4. If cycle == limit and not all passed:
+6. If cycle == limit and not all passed:
    - Compile remaining unresolved issues.
    - Proceed to step 7.
 
@@ -116,6 +163,17 @@ Before delivering the final refined plan/work to the user, present a condensed *
 
 Then proceed with the original task (present plan, execute next step, etc.).
 
+After completing the final Review Board in chat, save it as `review-board.md` in `./kitchen-rai-critics/<name>/`.
+
+### 8. Cleanup
+
+After the main task implementation is complete:
+
+1. Ask the user: `Keep or remove the critique folder ./kitchen-rai-critics/<name>/?` with explicit choices:
+   - **Keep** — retain the folder for future reference.
+   - **Remove** — delete the folder.
+2. If user chooses **Remove**, confirm once more, then use `rm -rf ./kitchen-rai-critics/<name>/` (or equivalent).
+
 ## Rules
 
 - **Always spawn agents in parallel.** Do not run them sequentially.
@@ -123,6 +181,7 @@ Then proceed with the original task (present plan, execute next step, etc.).
 - **Use `AskUserQuestion` for all user interactions** within this skill.
 - **If all agents pass before max cycles, stop early.** Do not run extra cycles.
 - **Keep critiques actionable.** Vague complaints are useless. Every issue must have a quoted source and a fix.
+- **Agents write facts to shared/.** If an agent explores the repo, web, or external sources, they must summarize findings as factual context files in the current cycle's `shared/` folder.
 - **Respect the subject's intent.** Do not rewrite the user's goals; only find defects in how they are addressed.
 
 ## Example Flow

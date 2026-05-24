@@ -1,5 +1,6 @@
 # General hidden files
 .DS_Store
+.claude/
 
 # Test files
 .*-workspace/

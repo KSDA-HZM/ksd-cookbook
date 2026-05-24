@@ -19,11 +19,13 @@ The goal is **automated brainstorming and defect detection without bothering the
 Trigger with `/kitchen-rai` (optionally followed by a cycle limit, e.g., `/kitchen-rai 5`). Default is 3 critique cycles.
 
 Claude will:
-1. Infer 3-5 relevant critique fields from your task context (security, performance, correctness, etc.).
+1. Read `references/field-guide.md` to infer 3-5 relevant critique fields from your task context (security, performance, correctness, etc.).
 2. Spawn parallel specialist agents to critique the plan/work.
 3. Revise based on their feedback.
 4. Repeat until all agents pass or max cycles reached.
 5. Present a **Review Board** summary before the final refined output.
+
+> **Tip:** Edit `references/field-guide.md` to add custom task types or field descriptions for your domain.
 
 ## Example
 
